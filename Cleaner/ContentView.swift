@@ -124,7 +124,9 @@ struct ContentView: View {
                 .frame(minWidth: 72)
             }
             .buttonStyle(.borderedProminent)
+            .keyboardShortcut(.return, modifiers: .command)
             .disabled(inputText.isEmpty || isCleaning || smartUnavailable)
+            .help("Clean merge conflicts (⌘↩)")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
@@ -294,23 +296,35 @@ struct ContentView: View {
         isCleaning = true
         defer { isCleaning = false }
 
+        let conflictCount = cleaner.conflictCount(in: inputText)
+
         do {
             let cleaned = try await cleaner.clean(
                 content: inputText,
                 resolution: selectedResolution
             )
 
+            cleanedContent = cleaned
+
             if overwriteFile, let selectedFileURL {
                 try cleaned.write(to: selectedFileURL, atomically: true, encoding: .utf8)
                 inputText = cleaned
-                successMessage = "Cleaned and saved \(selectedFileURL.lastPathComponent)."
+                successMessage = conflictCount == 0
+                    ? "No conflict markers in \(selectedFileURL.lastPathComponent)."
+                    : "Resolved \(conflictLabel(conflictCount)) and saved \(selectedFileURL.lastPathComponent)."
+            } else if conflictCount == 0 {
+                successMessage = "No conflict markers found."
+            } else {
+                successMessage = "Resolved \(conflictLabel(conflictCount)) with \(selectedResolution.title)."
             }
-
-            cleanedContent = cleaned
         } catch {
             cleanedContent = ""
             errorMessage = error.localizedDescription
         }
+    }
+
+    private func conflictLabel(_ count: Int) -> String {
+        count == 1 ? "1 conflict" : "\(count) conflicts"
     }
 
     @MainActor

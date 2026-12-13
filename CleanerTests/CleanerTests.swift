@@ -7,24 +7,22 @@
 
 import XCTest
 @testable import Cleaner
-import XCTest
 
-class MergeConflictCleanerTests: XCTestCase {
-    
-    var cleaner: MergeConflictCleaner!
-    
+final class MergeConflictCleanerTests: XCTestCase {
+
+    private var cleaner: MergeConflictCleaner!
+
     override func setUp() {
         super.setUp()
         cleaner = MergeConflictCleaner()
     }
-    
+
     override func tearDown() {
         cleaner = nil
         super.tearDown()
     }
-    
-    // Test 1: Simple single conflict
-    func testSimpleSingleConflict() {
+
+    func testHeadKeepsFirstSide() {
         let input = """
         func greet() {
             print("Hello")
@@ -35,20 +33,61 @@ class MergeConflictCleanerTests: XCTestCase {
         >>>>>>> feature/greeting
         }
         """
-        
+
+        let expected = """
+        func greet() {
+            print("Hello")
+            print("Welcome to our app")
+        }
+        """
+
+        assertMechanical(input, resolution: .head, equals: expected)
+    }
+
+    func testIncomingKeepsSecondSide() {
+        let input = """
+        func greet() {
+            print("Hello")
+        <<<<<<< HEAD
+            print("Welcome to our app")
+        =======
+            print("Welcome to the application")
+        >>>>>>> feature/greeting
+        }
+        """
+
+        let expected = """
+        func greet() {
+            print("Hello")
+            print("Welcome to the application")
+        }
+        """
+
+        assertMechanical(input, resolution: .incoming, equals: expected)
+    }
+
+    func testRemoveAllDropsBothSides() {
+        let input = """
+        func greet() {
+            print("Hello")
+        <<<<<<< HEAD
+            print("Welcome to our app")
+        =======
+            print("Welcome to the application")
+        >>>>>>> feature/greeting
+        }
+        """
+
         let expected = """
         func greet() {
             print("Hello")
         }
         """
-        
-        let result = cleaner.clean(content: input)
-        XCTAssertEqual(result.trimmingCharacters(in: .whitespacesAndNewlines),
-                      expected.trimmingCharacters(in: .whitespacesAndNewlines))
+
+        assertMechanical(input, resolution: .removeAll, equals: expected)
     }
-    
-    // Test 2: Multiple conflicts in same function
-    func testMultipleConflictsInSameFunction() {
+
+    func testMultipleConflictsWithHead() {
         let input = """
         func processData() {
             let data = fetchData()
@@ -57,9 +96,9 @@ class MergeConflictCleanerTests: XCTestCase {
         =======
             sanitizeData(data)
         >>>>>>> feature/validation
-            
+
             let processed = transform(data)
-            
+
         <<<<<<< HEAD
             saveToDatabase(processed)
         =======
@@ -68,23 +107,23 @@ class MergeConflictCleanerTests: XCTestCase {
         >>>>>>> feature/caching
         }
         """
-        
+
         let expected = """
         func processData() {
             let data = fetchData()
-            
+            validateData(data)
+
             let processed = transform(data)
-            
+
+            saveToDatabase(processed)
         }
         """
-        
-        let result = cleaner.clean(content: input)
-        XCTAssertEqual(result.trimmingCharacters(in: .whitespacesAndNewlines),
-                      expected.trimmingCharacters(in: .whitespacesAndNewlines))
+
+        assertMechanical(input, resolution: .head, equals: expected)
+        XCTAssertEqual(cleaner.conflictCount(in: input), 2)
     }
-    
-    // Test 3: Nested conflicts (conflict within conflict)
-    func testNestedConflicts() {
+
+    func testNestedConflictsPreferHeadRecursively() {
         let input = """
         class APIClient {
         <<<<<<< HEAD
@@ -105,132 +144,122 @@ class MergeConflictCleanerTests: XCTestCase {
         >>>>>>> feature/new-api
         }
         """
-        
+
         let expected = """
         class APIClient {
-        }
-        """
-        
-        let result = cleaner.clean(content: input)
-        print(result)
-        XCTAssertEqual(result.trimmingCharacters(in: .whitespacesAndNewlines),
-                      expected.trimmingCharacters(in: .whitespacesAndNewlines))
-    }
-    
-    // Test 4: Property conflicts
-    func testPropertyConflicts() {
-        let input = """
-        struct User {
-            let id: String
-            let name: String
-        <<<<<<< HEAD
-            let email: String
-            let phone: String?
-        =======
-            let emailAddress: String
-            let phoneNumber: String?
-            let isVerified: Bool
-        >>>>>>> feature/user-verification
-            
-            init(id: String, name: String) {
-                self.id = id
-                self.name = name
+            func makeRequest() {
+                let url = "https://api.example.com"
+                let method = "GET"
+                performRequest(url: url, method: method)
             }
         }
         """
-        
-        let expected = """
-        struct User {
-            let id: String
-            let name: String
-            
-            init(id: String, name: String) {
-                self.id = id
-                self.name = name
-            }
-        }
-        """
-        
-        let result = cleaner.clean(content: input)
-        XCTAssertEqual(result.trimmingCharacters(in: .whitespacesAndNewlines),
-                      expected.trimmingCharacters(in: .whitespacesAndNewlines))
-    }
-    
-    // Test 5: Import conflicts
-    func testImportConflicts() {
-        let input = """
-        <<<<<<< HEAD
-        import Foundation
-        import UIKit
-        import CoreData
-        =======
-        import Foundation
-        import SwiftUI
-        import Combine
-        >>>>>>> feature/swiftui-migration
-        
-        class ViewController {
-            func viewDidLoad() {
-                setupUI()
-            }
-        }
-        """
-        
-        let expected = """
-        
-        class ViewController {
-            func viewDidLoad() {
-                setupUI()
-            }
-        }
-        """
-        
-        let result = cleaner.clean(content: input)
-        XCTAssertEqual(result.trimmingCharacters(in: .whitespacesAndNewlines),
-                      expected.trimmingCharacters(in: .whitespacesAndNewlines))
+
+        assertMechanical(input, resolution: .head, equals: expected)
     }
 
-    // Test 7: No conflicts (should return original)
-    func testNoConflicts() {
+    func testNestedConflictsPreferIncomingRecursively() {
+        let input = """
+        class APIClient {
+        <<<<<<< HEAD
+            func makeRequest() {
+                let url = "https://api.example.com"
+        <<<<<<< develop
+                let method = "GET"
+        =======
+                let method = "POST"
+        >>>>>>> feature/post-support
+                performRequest(url: url, method: method)
+            }
+        =======
+            func executeRequest() {
+                let endpoint = "https://api.newservice.com"
+                sendRequest(to: endpoint)
+            }
+        >>>>>>> feature/new-api
+        }
+        """
+
+        let expected = """
+        class APIClient {
+            func executeRequest() {
+                let endpoint = "https://api.newservice.com"
+                sendRequest(to: endpoint)
+            }
+        }
+        """
+
+        assertMechanical(input, resolution: .incoming, equals: expected)
+    }
+
+    func testNoConflictsReturnsOriginal() {
         let input = """
         func simpleFunction() {
             print("Hello, World!")
             return "Success"
         }
-        
-        class SimpleClass {
-            var property: String = "value"
-            
-            func method() {
-                // This is a comment
-                doSomething()
-            }
-        }
         """
-        
-        let result = cleaner.clean(content: input)
-        XCTAssertEqual(result.trimmingCharacters(in: .whitespacesAndNewlines),
-                      input.trimmingCharacters(in: .whitespacesAndNewlines))
+
+        assertMechanical(input, resolution: .head, equals: input)
+        XCTAssertEqual(cleaner.conflictCount(in: input), 0)
+        XCTAssertFalse(cleaner.containsConflictMarkers(input))
     }
-    
-    
-    // Test 9: Only conflict markers (edge case)
+
     func testOnlyConflictMarkers() {
         let input = """
         <<<<<<< HEAD
         =======
         >>>>>>> feature/test
         """
-        
-        let expected = ""
-        let result = cleaner.clean(content: input)
-        XCTAssertEqual(result.trimmingCharacters(in: .whitespacesAndNewlines), expected)
+
+        assertMechanical(input, resolution: .removeAll, equals: "")
+        assertMechanical(input, resolution: .head, equals: "")
+        assertMechanical(input, resolution: .incoming, equals: "")
     }
-    
-    // Test 10: Performance test with large content
+
+    func testPreservesContentAroundMarkers() {
+        let input = """
+        import Foundation
+        <<<<<<< HEAD
+        import UIKit
+        =======
+        import SwiftUI
+        >>>>>>> feature/swiftui
+
+        class ViewController {}
+        """
+
+        let headExpected = """
+        import Foundation
+        import UIKit
+
+        class ViewController {}
+        """
+
+        let incomingExpected = """
+        import Foundation
+        import SwiftUI
+
+        class ViewController {}
+        """
+
+        assertMechanical(input, resolution: .head, equals: headExpected)
+        assertMechanical(input, resolution: .incoming, equals: incomingExpected)
+        XCTAssertTrue(cleaner.containsConflictMarkers(input))
+    }
+
+    func testOrphanSeparatorOutsideConflictIsKept() {
+        let input = """
+        let banner = "======="
+        print(banner)
+        """
+
+        assertMechanical(input, resolution: .head, equals: input)
+    }
+
     func testPerformanceWithLargeContent() {
         var largeInput = ""
-        for i in 0..<1000 {
+        for i in 0..<1_000 {
             largeInput += """
             func function\(i)() {
                 print("Function \(i)")
@@ -240,59 +269,30 @@ class MergeConflictCleanerTests: XCTestCase {
                 return "version2"
             >>>>>>> feature/branch\(i)
             }
-            
+
             """
         }
-        
+
         measure {
-            _ = cleaner.clean(content: largeInput)
+            _ = cleaner.cleanMechanically(content: largeInput, resolution: .head)
         }
     }
-}
 
-// MARK: - Test Data Generator
-extension MergeConflictCleanerTests {
-    
-    /// Generates a test merge conflict for manual testing
-    static func generateTestConflict() -> String {
-        return """
-        // Test all scenarios with this comprehensive example
-        import Foundation
-        
-        <<<<<<< HEAD
-        import UIKit
-        import CoreData
-        =======
-        import SwiftUI
-        import Combine
-        >>>>>>> feature/swiftui
-        
-        class DataManager {
-            
-        <<<<<<< HEAD
-            var storage: [String: Any] = [:]
-            
-            func save(key: String, value: Any) {
-                storage[key] = value
-                print("Saved to memory")
-            }
-        =======
-            var database: CoreDataStack = CoreDataStack()
-            
-            func save(key: String, value: Any) {
-                database.save(key: key, value: value)
-                print("Saved to database")
-            }
-        >>>>>>> feature/persistence
-            
-            func load(key: String) -> Any? {
-        <<<<<<< HEAD
-                return storage[key]
-        =======
-                return database.load(key: key)
-        >>>>>>> feature/persistence
-            }
-        }
-        """
+    // MARK: - Helpers
+
+    private func assertMechanical(
+        _ input: String,
+        resolution: MergeConflictCleaner.ConflictResolution,
+        equals expected: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let result = cleaner.cleanMechanically(content: input, resolution: resolution)
+        XCTAssertEqual(
+            result.trimmingCharacters(in: .whitespacesAndNewlines),
+            expected.trimmingCharacters(in: .whitespacesAndNewlines),
+            file: file,
+            line: line
+        )
     }
 }
