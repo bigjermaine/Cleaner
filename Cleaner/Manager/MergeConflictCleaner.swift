@@ -8,7 +8,7 @@
 import Foundation
 import FoundationModels
 
-class MergeConflictCleaner {
+final class MergeConflictCleaner {
 
     enum ConflictResolution: String, CaseIterable, Identifiable {
         case head
@@ -66,6 +66,21 @@ class MergeConflictCleaner {
         }
     }
 
+    /// Number of top-level `<<<<<<<` conflict openings in `content`.
+    func conflictCount(in content: String) -> Int {
+        content
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .reduce(into: 0) { count, line in
+                if line.hasPrefix("<<<<<<<") {
+                    count += 1
+                }
+            }
+    }
+
+    func containsConflictMarkers(_ content: String) -> Bool {
+        Self.containsConflictMarkers(content)
+    }
+
     func clean(content: String, resolution: ConflictResolution = .head) async throws -> String {
         switch resolution {
         case .smart:
@@ -75,50 +90,56 @@ class MergeConflictCleaner {
         }
     }
 
+    /// Rule-based resolution that correctly handles nested conflict markers.
     func cleanMechanically(content: String, resolution: ConflictResolution) -> String {
-        var result = ""
-        var conflictDepth = 0
-        var inHeadSection = false
-        var inIncomingSection = false
+        enum Section {
+            case head
+            case incoming
+        }
 
-        for line in content.components(separatedBy: .newlines) {
+        var output: [Substring] = []
+        var stack: [Section] = []
+        let lines = content.split(separator: "\n", omittingEmptySubsequences: false)
+
+        for line in lines {
             if line.hasPrefix("<<<<<<<") {
-                conflictDepth += 1
-                inHeadSection = true
-                inIncomingSection = false
-                continue
-            } else if line.hasPrefix("=======") && conflictDepth > 0 {
-                inHeadSection = false
-                inIncomingSection = true
-                continue
-            } else if line.hasPrefix(">>>>>>>") {
-                conflictDepth = max(0, conflictDepth - 1)
-                inHeadSection = false
-                inIncomingSection = false
+                stack.append(.head)
                 continue
             }
 
-            let shouldIncludeLine: Bool
+            if line.hasPrefix("======="), !stack.isEmpty {
+                stack[stack.count - 1] = .incoming
+                continue
+            }
 
-            if conflictDepth == 0 {
-                shouldIncludeLine = true
+            if line.hasPrefix(">>>>>>>") {
+                if !stack.isEmpty {
+                    stack.removeLast()
+                }
+                continue
+            }
+
+            let shouldInclude: Bool
+            if stack.isEmpty {
+                shouldInclude = true
             } else {
                 switch resolution {
                 case .head:
-                    shouldIncludeLine = inHeadSection
+                    // Keep a line only when every open conflict frame is still on the HEAD side.
+                    shouldInclude = stack.allSatisfy { $0 == .head }
                 case .incoming:
-                    shouldIncludeLine = inIncomingSection
+                    shouldInclude = stack.allSatisfy { $0 == .incoming }
                 case .removeAll, .smart:
-                    shouldIncludeLine = false
+                    shouldInclude = false
                 }
             }
 
-            if shouldIncludeLine {
-                result += line + "\n"
+            if shouldInclude {
+                output.append(line)
             }
         }
 
-        return result
+        return output.joined(separator: "\n")
     }
 
     private func smartClean(content: String) async throws -> String {
@@ -126,6 +147,10 @@ class MergeConflictCleaner {
             throw CleanerError.modelUnavailable(
                 smartAvailabilityMessage ?? "Apple Intelligence isn’t available."
             )
+        }
+
+        guard containsConflictMarkers(content) else {
+            return content
         }
 
         let conflicts = extractTopLevelConflicts(from: content)
@@ -183,9 +208,7 @@ class MergeConflictCleaner {
                 replacement = String(replacement.dropLast())
             }
 
-            let nsRange = NSRange(conflict.fullRange, in: result)
-            guard nsRange.location != NSNotFound,
-                  let range = Range(nsRange, in: result) else {
+            guard let range = Range(NSRange(conflict.fullRange, in: result), in: result) else {
                 continue
             }
             result.replaceSubrange(range, with: replacement)
@@ -206,13 +229,13 @@ class MergeConflictCleaner {
     }
 
     private func extractTopLevelConflicts(from content: String) -> [ConflictBlock] {
-        let lines = content.components(separatedBy: .newlines)
+        let lines = content.split(separator: "\n", omittingEmptySubsequences: false)
         var conflicts: [ConflictBlock] = []
         var index = 0
         var location = content.startIndex
 
-        func advance(past line: String, isLast: Bool) {
-            if line.count > 0 {
+        func advance(past line: Substring, isLast: Bool) {
+            if !line.isEmpty {
                 location = content.index(location, offsetBy: line.count)
             }
             if !isLast, location < content.endIndex, content[location] == "\n" {
@@ -230,8 +253,8 @@ class MergeConflictCleaner {
                 advance(past: line, isLast: isLastLine)
                 index += 1
 
-                var headLines: [String] = []
-                var incomingLines: [String] = []
+                var headLines: [Substring] = []
+                var incomingLines: [Substring] = []
                 var inIncoming = false
                 var depth = 1
 
@@ -252,7 +275,7 @@ class MergeConflictCleaner {
                         continue
                     }
 
-                    if current.hasPrefix("=======") && depth == 1 && !inIncoming {
+                    if current.hasPrefix("======="), depth == 1, !inIncoming {
                         inIncoming = true
                         advance(past: current, isLast: currentIsLast)
                         index += 1
@@ -278,16 +301,16 @@ class MergeConflictCleaner {
                             advance(past: current, isLast: currentIsLast)
                             index += 1
                             break
-                        } else {
-                            if inIncoming {
-                                incomingLines.append(current)
-                            } else {
-                                headLines.append(current)
-                            }
-                            advance(past: current, isLast: currentIsLast)
-                            index += 1
-                            continue
                         }
+
+                        if inIncoming {
+                            incomingLines.append(current)
+                        } else {
+                            headLines.append(current)
+                        }
+                        advance(past: current, isLast: currentIsLast)
+                        index += 1
+                        continue
                     }
 
                     if inIncoming {

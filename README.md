@@ -31,10 +31,10 @@ Grab the latest build from [Releases](https://github.com/bigjermaine/Cleaner/rel
 
 ## Usage
 
-1. Paste text that contains Git conflict markers (`<<<<<<<`, `=======`, `>>>>>>>`)
-2. Pick a resolution strategy
-3. Click **Clean Merge Conflicts**
-4. Copy the cleaned output
+1. Paste conflicted text, or choose / drop a `.swift` file
+2. Pick a resolution strategy (HEAD, Incoming, Remove, or Smart)
+3. Click **Clean** (or press ⌘↩)
+4. Copy the cleaned output, or confirm overwrite when a file is selected
 
 ## How Smart mode works
 
