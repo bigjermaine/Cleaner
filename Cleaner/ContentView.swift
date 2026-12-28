@@ -57,6 +57,8 @@ struct ContentView: View {
         .background {
             ZStack {
                 VisualEffectBackground(material: .underWindowBackground)
+                Color.blue.opacity(0.06)
+                    .allowsHitTesting(false)
                 MergeBackdrop()
             }
             .ignoresSafeArea()
