@@ -57,6 +57,8 @@ struct ContentView: View {
         .background {
             ZStack {
                 VisualEffectBackground(material: .underWindowBackground)
+                Color.blue.opacity(0.06)
+                    .allowsHitTesting(false)
                 MergeBackdrop()
             }
             .ignoresSafeArea()
@@ -245,7 +247,7 @@ struct ContentView: View {
             codePanel {
                 ScrollView {
                     Text(cleanedContent)
-                        .font(.system(size: 12, design: .monospaced))
+                        .font(.system(size: 13, design: .monospaced))
                         .textSelection(.enabled)
                         .padding(10)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -405,7 +407,7 @@ private struct DropThroughTextEditor: NSViewRepresentable {
         textView.delegate = context.coordinator
         textView.isRichText = false
         textView.allowsUndo = true
-        textView.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        textView.font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
         textView.drawsBackground = false
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
